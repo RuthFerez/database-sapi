@@ -1,0 +1,4 @@
+%dw 2.0
+
+type auto_06c65548_5199_4f5f_97f6_9f757f95f7c0_Input_Variables_snowflakeCombinedPayload = Array<{|  externalId: Number,   auditLgsId: Number,   excpetionMessage: String,   exceptionClass: String|}>
+

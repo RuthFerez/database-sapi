@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:db="http://www.mulesoft.org/schema/mule/db"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="bulk-delete-Flow" doc:id="c87f770e-eabb-44f2-b5f5-70319ce09459" >
+		<http:listener doc:name="Listener" doc:id="3d3e62b4-1d83-4f85-9300-29923b0d7a9d" path="/bulkDelete" config-ref="HTTP_Listener_config"/>
+		<logger level="INFO" doc:name="bulk Delete Flow Started" doc:id="fe8e93b4-ae2e-40f1-8a60-9e064c1edca2" message="bulk Delete Flow Started"/>
+		<db:select doc:name="Select-errorLogs" doc:id="0509c388-0f6d-4bba-b5d9-4974e98c2a6b" config-ref="Database_Config">
+			<db:sql ><![CDATA[select EXTERNAL_ID, DATE_CREATED FROM [UTILITIES].[DBO].{ERROR_LOGS] WHERE 1=1 
+and DATE_CREATED < CAST(GETDATE()-7 as date)
+and PROCESSED is NULL
+order by date_created desc]]></db:sql>
+		</db:select>
+		<ee:transform doc:name="deleteRequest" doc:id="513b1ac2-011f-4aa9-8997-11e1f336fa13" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="deleteRequest" ><![CDATA[%dw 2.0
+output application/json
+---
+[{
+	"externalId": 1622224490,
+	"exceptionCode": "HARD",
+	"batchId": 0,
+	"auditLogId": 12
+},
+	
+	{
+	"externalId": 1622224445,
+	"exceptionCode": "HARD",
+	"batchId": 0,
+	"auditLogId": 9
+}]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<db:bulk-delete doc:name="delete-errorLogs" doc:id="ff4e62d2-5215-4401-b5ff-3ba64b59cf4c" config-ref="Database_Config">
+			<db:bulk-input-parameters ><![CDATA[#[vars.deleteRequest]]]></db:bulk-input-parameters>
+			<db:sql ><![CDATA[delete from UTILITIES].[DBO].[ERROR_LOGS]
+where EXTERNAL_ID = :externalId]]></db:sql>
+		</db:bulk-delete>
+		<ee:transform doc:name="setResponse" doc:id="9a340f86-e30c-42a8-bf3f-5814634a77fa" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+vars.deleteRequest map(( item, index) -> item ++ {
+	"status": payload[index]
+})]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="48862ce7-5bdc-48fd-afe2-5ffd40435804" >
+			<when expression="#[!isEmpty(payload filter ((item, index)-&gt;&#10;	item.status==0))]">
+				<ee:transform doc:name="snowflakeCombinedPayload" doc:id="bfc29ffc-427a-47e1-9d07-7e482456f2be">
+			<ee:message>
+			</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="snowflakeCombinedPayload" ><![CDATA[%dw 2.0
+output application/json
+var erroredRecords=payload filter ((item, index)->
+	item.status==0)
+---
+erroredRecords map (item, index)->
+{
+	"externalId": item.externalId,
+	"auditLgsId": item.auditLogId,
+	"excpetionMessage": "database soft error",
+	"exceptionClass": "SOFT"
+}
+]]></ee:set-variable>
+					</ee:variables>
+		</ee:transform>
+				<flow-ref doc:name="error-log-sub-flow" doc:id="3b0d4cab-6e07-40e7-a6e6-1eada373c894" name="error-log-sub-flow"/>
+			</when>
+		</choice>
+		<logger level="INFO" doc:name="bulk Delete Flow Ended" doc:id="7b213222-4d9b-401e-8a5f-6b1a108d2fd8" message="bulk Delete Flow Ended"/>
+	</flow>
+	<flow name="error-log-sub-flow" doc:id="06c65548-5199-4f5f-97f6-9f757f95f7c0" >
+		<logger level="INFO" doc:name="Log to auditLog" doc:id="c2fe0349-ad76-40e5-be06-01424e5f13b2" message="Log to auditLog"/>
+		<logger level="INFO" doc:name="Log to errorLog" doc:id="9ad36c9b-314b-4b39-aad5-d80437e8bbc0" message="Log to errorLog"/>
+	</flow>
+</mule>
